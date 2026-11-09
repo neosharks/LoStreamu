@@ -5,6 +5,8 @@ import {
 } from './library';
 import { cleanThumbnails, generateThumb } from './media';
 import { pruneFavorites } from './favorites';
+import { clearYtDlpCache } from './ytdlp';
+import { COOKIES_PATH, META_CACHE_PATH, THUMB_DIR } from '../config';
 
 // ── Junk cleanup ─────────────────────────────────────────────────────────────
 // "Junk" is anything on the server that isn't a real video and isn't needed:
@@ -46,23 +48,7 @@ export function cleanJunk(): CleanupResult {
 
   // 2. Temp / partial-download leftovers anywhere under the media root.
   const root = getMediaRoot();
-  let tRemoved = 0;
-  let tBytes = 0;
-  const walk = (dir: string): void => {
-    let entries: fs.Dirent[];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    for (const e of entries) {
-      const abs = path.join(dir, e.name);
-      if (e.isDirectory()) { walk(abs); continue; }
-      if (!e.isFile() || !isJunkFile(e.name)) continue;
-      try {
-        tBytes += fs.statSync(abs).size;
-        fs.rmSync(abs, { force: true });
-        tRemoved++;
-      } catch { /* already gone */ }
-    }
-  };
-  walk(root);
+  const tempFiles = removeTempFiles(root);
 
   // 3. Stale meta-cache entries and stars.
   const metaEntries = pruneOrphanMeta(validIds);
@@ -73,14 +59,52 @@ export function cleanJunk(): CleanupResult {
   const emptyFolders = sweepEmptyDirs(root);
 
   return {
-    removedFiles: thumbnails.removedFiles + tRemoved,
-    freedBytes: thumbnails.freedBytes + tBytes,
+    removedFiles: thumbnails.removedFiles + tempFiles.removedFiles,
+    freedBytes: thumbnails.freedBytes + tempFiles.freedBytes,
     thumbnails,
-    tempFiles: { removedFiles: tRemoved, freedBytes: tBytes },
+    tempFiles,
     metaEntries,
     emptyFolders,
     staleFavorites,
   };
+}
+
+// yt-dlp temp & partial-download files anywhere under `root`.
+function removeTempFiles(root: string): { removedFiles: number; freedBytes: number } {
+  let removedFiles = 0;
+  let freedBytes = 0;
+  const walk = (dir: string): void => {
+    let entries: fs.Dirent[];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const abs = path.join(dir, e.name);
+      if (e.isDirectory()) { walk(abs); continue; }
+      if (!e.isFile() || !isJunkFile(e.name)) continue;
+      try {
+        freedBytes += fs.statSync(abs).size;
+        fs.rmSync(abs, { force: true });
+        removedFiles++;
+      } catch { /* already gone */ }
+    }
+  };
+  walk(root);
+  return { removedFiles, freedBytes };
+}
+
+// ── Fresh-start reset ────────────────────────────────────────────────────────
+// Run before "Restart server" so the server boots like a fresh install. Only
+// what it can rebuild goes: thumbnails (made again when shown), the video
+// metadata cache (re-probed on boot), site cookies (fetched again on the next
+// bot check), yt-dlp's cache and partial downloads. Videos, users, settings,
+// secrets, favorites, folders and the installed tools are kept. Each step is
+// best-effort so one failure never blocks the restart.
+export async function resetTemporaryData(): Promise<void> {
+  removeTempFiles(getMediaRoot());
+  try { fs.rmSync(THUMB_DIR, { recursive: true, force: true }); } catch { /* ignore */ }
+  for (const file of [META_CACHE_PATH, COOKIES_PATH]) {
+    try { fs.rmSync(file, { force: true }); } catch { /* ignore */ }
+  }
+  await clearYtDlpCache().catch(() => { /* no cache yet, or yt-dlp missing */ });
 }
 
 // Depth-first so a folder whose only content was empty folders goes too. The

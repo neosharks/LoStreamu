@@ -187,6 +187,43 @@ async function test(name: string, fn: () => Promise<void> | void) {
     assert.doesNotThrow(() => q.enqueue(input('a')), 'a removed completed URL can be re-added');
   });
 
+  await test('resetForRestart: unfinished items go back to the start, history is dropped', async () => {
+    const eng = new MockEngine();
+    const q = mkQueue(eng);
+    const running = q.enqueue(input('a'));
+    const waiting = q.enqueue(input('b'));
+    const paused = q.enqueue(input('c'));
+    const failed = q.enqueue(input('d'));
+    const cancelled = q.enqueue(input('e'));
+    await tick();
+    eng.active().hooks.onProgress({ progress: 40 });
+    q.pause(paused.id);
+    q.cancel(cancelled.id);
+    Object.assign(q.get(failed.id)!, { state: 'failed', error: 'HTTP Error 403', progress: 12, attempts: 3 });
+
+    await q.resetForRestart();
+
+    assert.deepEqual(q.list().map(i => i.id), [running.id, waiting.id, paused.id, failed.id]);
+    for (const item of q.list()) {
+      assert.equal(item.state, 'queued');
+      assert.equal(item.progress, 0);
+      assert.equal(item.attempts, 0);
+      assert.equal(item.error, undefined);
+    }
+  });
+
+  await test('resetForRestart: holds the processor so nothing starts before the restart', async () => {
+    const eng = new MockEngine();
+    const q = mkQueue(eng);
+    q.enqueue(input('a')); q.enqueue(input('b'));
+    await tick();
+    await q.resetForRestart();
+    q.enqueue(input('c'));
+    await tick();
+    assert.equal(eng.starts.length, 1, 'only the run that was stopped ever started');
+    assert.ok(q.list().every(i => i.state === 'queued'));
+  });
+
   await test('title: items are named by their random file name, never the source title', async () => {
     const eng = new MockEngine();
     const q = mkQueue(eng);

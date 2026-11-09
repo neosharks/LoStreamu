@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { RefreshCw, Settings, LogOut, Download } from 'lucide-react';
+import { RefreshCw, Settings, LogOut, Download, Power } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from './ui/button';
 import { Logo } from './Logo';
@@ -10,6 +10,7 @@ import { ProfileAvatar } from './ProfileAvatar';
 import { videosApi } from '@/api/videos';
 import { cn } from '@/lib/utils';
 import { AppUpdateModal } from './AppUpdateModal';
+import { RestartServerModal } from './RestartServerModal';
 
 interface HeaderProps {
   videoCount: number;
@@ -21,6 +22,7 @@ export function Header({ videoCount, search, onSearch }: HeaderProps) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [showUpdate, setShowUpdate] = useState(false);
+  const [showRestart, setShowRestart] = useState(false);
 
   const { data: me } = useQuery({
     queryKey: ['me'],
@@ -102,6 +104,7 @@ export function Header({ videoCount, search, onSearch }: HeaderProps) {
       )}
 
       <AppUpdateModal open={showUpdate} onClose={() => setShowUpdate(false)} />
+      <RestartServerModal open={showRestart} onClose={() => setShowRestart(false)} />
 
       {/* Desktop action buttons */}
       <div className="hidden lg:flex items-center gap-1">
@@ -116,6 +119,11 @@ export function Header({ videoCount, search, onSearch }: HeaderProps) {
         >
           <RefreshCw className={cn('h-4 w-4', rescanMutation.isPending && 'animate-spin')} />
         </Button>
+        {me?.isAdmin && (
+          <Button size="icon" variant="ghost" onClick={() => setShowRestart(true)} title="Restart server">
+            <Power className="h-4 w-4" />
+          </Button>
+        )}
         <Button size="icon" variant="ghost" onClick={() => navigate('/settings')} title="Settings">
           <Settings className="h-4 w-4" />
         </Button>

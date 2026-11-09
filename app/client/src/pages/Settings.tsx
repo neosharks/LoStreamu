@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronLeft, User, Users, Wifi, Package, RefreshCw, LogOut,
   Loader2, Trash2, UserPlus, Sparkles, Image as ImageIcon, Wrench,
-  KeyRound, Lock, MonitorSmartphone, ShieldCheck, Unlock,
+  KeyRound, Lock, MonitorSmartphone, ShieldCheck, Unlock, Power,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -18,6 +18,7 @@ import { PIN_LENGTH } from '@/components/PinPad';
 import type { AvatarKey } from '@/lib/avatars';
 import { videosApi } from '@/api/videos';
 import { AppUpdateModal } from '@/components/AppUpdateModal';
+import { RestartServerModal } from '@/components/RestartServerModal';
 import { formatBytes, cn } from '@/lib/utils';
 
 type TabId = 'account' | 'users' | 'network' | 'library' | 'application';
@@ -87,6 +88,7 @@ export function Settings() {
   const [confirmPin, setConfirmPin] = useState('');
   const [proxy, setProxy] = useState('');
   const [showUpdate, setShowUpdate] = useState(false);
+  const [showRestart, setShowRestart] = useState(false);
 
   // Add-profile form (admin only)
   const [draft, setDraft] = useState({ name: '', email: '', pin: '', isAdmin: false });
@@ -572,6 +574,18 @@ export function Settings() {
                   : <ImageIcon className="h-4 w-4" />}
                 Regenerate thumbnails
               </Button>
+            </div>
+            <div className="space-y-2 border-t border-border pt-4">
+              <p className="text-xs text-text-muted">
+                Start the server fresh. Unfinished downloads restart from the beginning and
+                caches, thumbnails, saved site cookies and partial files are cleared. Videos,
+                users, settings and favorites are kept.
+              </p>
+              <Button variant="danger" className="w-full" onClick={() => setShowRestart(true)}>
+                <Power className="h-4 w-4" />
+                Restart server
+              </Button>
+              <RestartServerModal open={showRestart} onClose={() => setShowRestart(false)} />
             </div>
           </div>
         </Section>

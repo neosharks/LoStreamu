@@ -485,6 +485,12 @@ export async function updateYtDlp(): Promise<void> {
   }
 }
 
+// Drops yt-dlp's on-disk cache (extracted player code, signature functions) so
+// the next run fetches everything fresh — a stale entry can break extraction.
+export async function clearYtDlpCache(): Promise<void> {
+  await execFileP(ytDlpBin(), ['--rm-cache-dir'], { timeout: 30000 });
+}
+
 export function spawnDownload(args: string[]) {
   const bin = ytDlpBin();
   // On Linux run the download at the lowest CPU priority so video streaming and

@@ -3,8 +3,10 @@ import { spawn } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import type { Response } from 'express';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, requireAdmin } from '../middleware/auth';
 import { APP_DIR, DATA_DIR, DENO_DIR, DENO_LOCAL, getConfig } from '../config';
+import { downloadQueue } from '../services/download';
+import { resetTemporaryData } from '../services/maintenance';
 
 const router = Router();
 
@@ -195,6 +197,30 @@ router.get('/app/update/stream', requireAuth, async (req, res) => {
     sseLog(res, `✗ ${err.message}`, 'error');
   } finally {
     _updating = false;
+  }
+});
+
+// Restart as a fresh install: stop downloads and put unfinished ones back at the
+// start, drop everything the server can rebuild (see resetTemporaryData), then
+// exit non-zero so systemd's Restart=on-failure starts it again — the same
+// restart the updater uses.
+router.post('/app/restart', requireAuth, requireAdmin, async (_req, res) => {
+  if (_updating) {
+    res.status(409).json({ error: 'An update is in progress' });
+    return;
+  }
+  _updating = true;
+  try {
+    await downloadQueue.resetForRestart();
+    downloadQueue.flush();
+    await resetTemporaryData();
+    res.json({ ok: true });
+  } catch (err: any) {
+    // Restart anyway: the queue is already held, so staying up would leave
+    // downloads stopped until someone restarts by hand.
+    res.status(500).json({ error: err.message });
+  } finally {
+    setTimeout(() => process.exit(1), 1000);
   }
 });
 

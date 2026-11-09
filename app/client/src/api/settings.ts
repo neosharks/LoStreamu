@@ -37,6 +37,7 @@ export const settingsApi = {
   ytdlpVersion: () => api.get<YtDlpVersion>('/ytdlp/version').then(r => r.data),
   ytdlpUpdate: () => api.post<{ ok: boolean; version: string }>('/ytdlp/update').then(r => r.data),
   appUpdateUrl: () => `${api.defaults.baseURL}/app/update/stream`,
+  restartServer: () => api.post<{ ok: boolean }>('/app/restart').then(r => r.data),
   cleanJunk: () => api.post<CleanupResult>('/maintenance/clean').then(r => r.data),
   regenerateThumbnails: () =>
     api.post<RegenResult>('/maintenance/thumbnails').then(r => r.data),

@@ -209,6 +209,31 @@ export class DownloadQueue extends EventEmitter {
     return before - this.order.length;
   }
 
+  // Server restart: stop whatever is running, put every unfinished item
+  // (queued, paused, failed) back at the start and drop finished history.
+  // The processor stays held — the caller is about to restart the process and
+  // clear temp files, so nothing may start writing into the media folders.
+  async resetForRestart(): Promise<void> {
+    this.suppressPump = true;
+    const running = [...this.handles.values()];
+    for (const handle of running) handle.stop('pause');
+    await Promise.all(running.map(h => h.done));
+    for (const item of this.list()) {
+      if (item.state === 'completed' || item.state === 'cancelled') {
+        this.items.delete(item.id);
+        continue;
+      }
+      item.state = 'queued';
+      item.progress = 0;
+      item.attempts = 0;
+      item.error = undefined;
+      item.startedAt = undefined;
+      item.finishedAt = undefined;
+    }
+    this.order = this.order.filter(id => this.items.has(id));
+    this.commit();
+  }
+
   // Reorder a queued item (drag-and-drop / manual ordering).
   reorder(id: string, toIndex: number): boolean {
     const from = this.order.indexOf(id);
