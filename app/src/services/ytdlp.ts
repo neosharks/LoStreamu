@@ -272,11 +272,12 @@ export function netHint(msg: string): string {
 }
 
 // Returns true if the error looks like an age-gate / bot-detection rejection.
-function isAgeGateError(err: unknown): boolean {
+export function isAgeGateError(err: unknown): boolean {
   const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
   // Exclude yt-dlp dependency/feature errors — these are not age gates.
   if (/impersonate target|missing dependencies required to support/i.test(msg)) return false;
-  return /410|403 forbidden|age.?gate|age.?verif|video.*not available|not available.*country|confirm your age/i.test(msg);
+  // yt-dlp reports "HTTP Error 403: Forbidden" — the colon is optional here.
+  return /410|403:? forbidden|age.?gate|age.?verif|video.*not available|not available.*country|confirm your age/i.test(msg);
 }
 
 // The useful part of a failed yt-dlp run. execFile's own message starts with

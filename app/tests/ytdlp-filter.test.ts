@@ -6,7 +6,7 @@ import assert from 'assert';
 import {
   isYouTubeUrl, ytFilterArgs, ytFormatArgs, availableImpersonateTargets, supportsJsRuntimes,
   ytNetArgs, ytSpeedArgs, ytErrorMessage, parsePlaylistLine, filteredOutMessage, isAlreadyArchived,
-  isImpersonationTlsError, isClientRejected, tryClients, netHint, availableChromeVersions, chromeTarget,
+  isImpersonationTlsError, isClientRejected, isAgeGateError, tryClients, netHint, availableChromeVersions, chromeTarget,
 } from '../src/services/ytdlp';
 
 let passed = 0;
@@ -120,6 +120,13 @@ const NON_YT = [
 
   await test('ytNetArgs: plain yt-dlp (null client) does not impersonate', () => {
     assert.ok(!ytNetArgs(null).includes('--impersonate'));
+  });
+
+  await test('isAgeGateError: yt-dlp\'s 403 triggers the cookie-browser retry', () => {
+    assert.equal(isAgeGateError(new Error('ERROR: [generic] Unable to download webpage: HTTP Error 403: Forbidden')), true);
+    assert.equal(isAgeGateError(new Error('ERROR: HTTP Error 410: Gone')), true);
+    assert.equal(isAgeGateError(new Error('ERROR: Impersonate target "chrome" is not available')), false);
+    assert.equal(isAgeGateError(new Error('ERROR: Unsupported URL')), false);
   });
 
   await test('isClientRejected: TLS handshake failures and 403s only', () => {
