@@ -295,7 +295,7 @@ for legacy in media thumbnails; do
     dest="$DATA_DIR/$legacy/${f#./}"
     mkdir -p "$(dirname "$dest")"
     if [ -e "$dest" ]; then rm -f "$dest"; fi
-    mv "$f" "$dest"
+    mv "$APP_DIR/$legacy/${f#./}" "$dest"
     MOVED=$((MOVED + 1))
   done < <(cd "$APP_DIR/$legacy" && find . -mindepth 1 -type f -print0)
   find "$APP_DIR/$legacy" -mindepth 1 -type d -empty -delete 2>/dev/null || true
