@@ -44,7 +44,7 @@ export class DownloadQueue extends EventEmitter {
 
   private readonly engine: DownloadEngine;
   private readonly persist: boolean;
-  private readonly concurrency: number;
+  private concurrency: number;
   private readonly blockCompletedDuplicates: boolean;
   private readonly removeCompleted: boolean;
   private readonly newId: () => string;
@@ -232,6 +232,16 @@ export class DownloadQueue extends EventEmitter {
     }
     this.order = this.order.filter(id => this.items.has(id));
     this.commit();
+  }
+
+  // Change how many items run at once. Raising it starts waiting items right
+  // away; lowering it never interrupts a running download — the extra ones
+  // finish and the queue simply waits until it is back under the new limit.
+  setConcurrency(n: number): void {
+    const next = Math.max(1, Math.floor(n) || 1);
+    if (next === this.concurrency) return;
+    this.concurrency = next;
+    this.pump();
   }
 
   // Reorder a queued item (drag-and-drop / manual ordering).

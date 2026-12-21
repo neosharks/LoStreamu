@@ -47,13 +47,34 @@ async function verifyOutput(destAbs: string, base: string): Promise<ProbeVerdict
   catch { return { ok: false, reason: 'file unreadable by ffprobe' }; }
 }
 
-// Roll the download archive back to its pre-run contents so a retry re-downloads
-// cleanly (yt-dlp records an entry even for a run we're about to reject).
-function restoreArchive(archivePath: string, before: string | null): void {
+// Downloads can run side by side in one folder, so a run never writes the
+// folder's shared archive directly: yt-dlp gets a private copy (read for the
+// "already downloaded" check, appended to on success), and only the lines this
+// run added are merged back. A rejected run simply drops its copy, without
+// touching entries other runs recorded meanwhile. The `.tmp` name lets
+// "Clean junk files" sweep a copy left behind by a crash.
+export interface RunArchive { path: string; before: string; }
+
+export function startRunArchive(folderArchive: string, base: string): RunArchive {
+  const runPath = path.join(path.dirname(folderArchive), `.downloaded.${base}.tmp`);
+  let before = '';
+  try { before = fs.readFileSync(folderArchive, 'utf8'); } catch { /* no archive yet */ }
+  fs.writeFileSync(runPath, before);
+  return { path: runPath, before };
+}
+
+export function commitRunArchive(folderArchive: string, run: RunArchive): void {
   try {
-    if (before === null) fs.rmSync(archivePath, { force: true });
-    else fs.writeFileSync(archivePath, before);
-  } catch { /* best-effort */ }
+    const seen = new Set(run.before.split('\n').map(l => l.trim()).filter(Boolean));
+    const added = fs.readFileSync(run.path, 'utf8').split('\n')
+      .map(l => l.trim()).filter(l => l && !seen.has(l));
+    if (added.length) fs.appendFileSync(folderArchive, added.join('\n') + '\n');
+  } catch { /* run copy already gone — nothing to merge */ }
+  discardRunArchive(run);
+}
+
+export function discardRunArchive(run: RunArchive): void {
+  try { fs.rmSync(run.path, { force: true }); } catch { /* already gone */ }
 }
 
 function cleanupOutputs(destAbs: string, base: string): void {
@@ -71,13 +92,17 @@ export class YtDlpEngine implements DownloadEngine {
 
     const runOnce = (client: string | null): Promise<EngineResult> => new Promise(resolve => {
       fs.mkdirSync(item.destAbs, { recursive: true });
-      const archivePath = path.join(item.destAbs, '.downloaded.txt');
-      // Snapshot the archive so a rejected run (broken output) can be rolled back
-      // exactly, without disturbing entries from other videos in this folder.
-      const archiveBefore = fs.existsSync(archivePath) ? fs.readFileSync(archivePath, 'utf8') : null;
       // Files are saved under a random (or explicit) base name; the source title
       // is never fetched, shown or written anywhere.
       const base = item.filename || crypto.randomBytes(8).toString('hex');
+      const archivePath = path.join(item.destAbs, '.downloaded.txt');
+      const runArchive = startRunArchive(archivePath, base);
+      // Every outcome keeps what yt-dlp recorded except a rejected (broken) file.
+      const settle = (result: EngineResult, keepArchive = true) => {
+        if (keepArchive) commitRunArchive(archivePath, runArchive);
+        else discardRunArchive(runArchive);
+        resolve(result);
+      };
       const outTpl = path.join(item.destAbs, base + '.%(ext)s');
       // Read per run, so a change on the Downloads page applies to queued items
       // and to retries of items it previously skipped.
@@ -85,7 +110,7 @@ export class YtDlpEngine implements DownloadEngine {
 
       const args = [
         '--newline', '--no-mtime', '--no-warnings', '--continue',
-        '--download-archive', archivePath,
+        '--download-archive', runArchive.path,
         ...ytNetArgs(client),
         ...ytSpeedArgs(),
         ...ytFilterArgs(item.url, minSec), // skip short videos (YouTube exempt: any length)
@@ -125,26 +150,25 @@ export class YtDlpEngine implements DownloadEngine {
         const errLine = text.split('\n').map(l => l.trim()).filter(l => /ERROR|error/.test(l)).pop();
         if (errLine) lastError = netHint(errLine);
       });
-      child.on('error', err => resolve({ status: 'failed', error: err.message }));
+      child.on('error', err => settle({ status: 'failed', error: err.message }, false));
       child.on('close', async code => {
-        if (stopKind === 'pause') return resolve({ status: 'paused' });
-        if (stopKind === 'cancel') return resolve({ status: 'cancelled' });
-        if (filtered) return resolve({ status: 'failed', error: filteredOutMessage(minSec) });
+        if (stopKind === 'pause') return settle({ status: 'paused' });
+        if (stopKind === 'cancel') return settle({ status: 'cancelled' });
+        if (filtered) return settle({ status: 'failed', error: filteredOutMessage(minSec) });
         // Completed items leave the queue, so the queue no longer catches a
         // repeat of the same URL; yt-dlp's archive does, without writing a file.
-        if (archived) return resolve({ status: 'failed', error: 'Already downloaded to this folder' });
-        if (code !== 0) return resolve({ status: 'failed', error: lastError || `yt-dlp exited with code ${code}` });
+        if (archived) return settle({ status: 'failed', error: 'Already downloaded to this folder' });
+        if (code !== 0) return settle({ status: 'failed', error: lastError || `yt-dlp exited with code ${code}` });
         // Exit 0 isn't proof the file plays. Verify it; a broken/incomplete file
-        // is deleted and the archive rolled back so it never lands in the library
+        // is deleted and its archive entry dropped so it never lands in the library
         // as an unplayable "completed" item and a retry starts clean.
         hooks.onProcessing();
         const verdict = await verifyOutput(item.destAbs, base);
         if (!verdict.ok) {
-          restoreArchive(archivePath, archiveBefore);
           cleanupOutputs(item.destAbs, base);
-          return resolve({ status: 'failed', error: `Broken download: ${verdict.reason}. It will re-download on retry.` });
+          return settle({ status: 'failed', error: `Broken download: ${verdict.reason}. It will re-download on retry.` }, false);
         }
-        resolve({ status: 'completed' });
+        settle({ status: 'completed' });
       });
     });
 

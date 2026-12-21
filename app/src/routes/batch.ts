@@ -196,7 +196,7 @@ router.get('/playlist/probe/stream', requireAuth, (req, res) => {
 });
 
 // Playlist download = bulk-enqueue every selected entry into the SAME central
-// queue as single downloads, so the whole app still processes one at a time.
+// queue as single downloads, so the Downloads page's "at a time" limit covers both.
 router.post('/playlist/download', requireAuth, (req, res) => {
   const folder = String(req.body?.folder || '').replace(/^[/\\]+/, '');
   const rawItems: { index: number; url?: string; thumbnail?: string }[] =

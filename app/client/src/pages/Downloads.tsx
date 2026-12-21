@@ -19,6 +19,9 @@ type Filter = 'all' | 'active' | 'queued' | 'failed';
 
 const ACTIVE: DownloadStatus[] = ['starting', 'downloading', 'processing'];
 
+// Matches MAX_CONCURRENT_DOWNLOADS on the server.
+const MAX_DOWNLOADS_OPTIONS = [1, 2, 3, 4, 5];
+
 const STATE_META: Record<DownloadStatus, { label: string; cls: string }> = {
   queued:      { label: 'Queued',      cls: 'bg-elevated text-text-muted' },
   starting:    { label: 'Preparing',   cls: 'bg-accent/15 text-accent' },
@@ -165,6 +168,17 @@ export function Downloads() {
       toast.error(e?.response?.data?.error || 'Could not save minimum length');
       if (dlSettings) setMinDuration(String(dlSettings.minDurationMin));
     },
+  });
+
+  const concurrencyMutation = useMutation({
+    mutationFn: (n: number) => settingsApi.setMaxConcurrentDownloads(n),
+    onSuccess: (data) => {
+      qc.setQueryData(['download-settings'], data);
+      toast.success(data.maxConcurrentDownloads === 1
+        ? 'Downloading one at a time'
+        : `Downloading ${data.maxConcurrentDownloads} at a time`);
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.error || 'Could not save downloads at once'),
   });
 
   const saveMinDuration = () => {
@@ -356,6 +370,19 @@ export function Downloads() {
               className="w-16 rounded-md border border-border bg-surface px-2 py-1 text-center text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-accent" />
             minutes
             <span className="text-text-subtle">(0 keeps everything · YouTube is never skipped)</span>
+          </label>
+
+          {/* How many queued downloads run side by side */}
+          <label className="flex w-fit flex-wrap items-center gap-2 text-xs text-text-muted">
+            Download
+            <select value={dlSettings?.maxConcurrentDownloads ?? 1}
+              onChange={e => concurrencyMutation.mutate(Number(e.target.value))}
+              disabled={!dlSettings || concurrencyMutation.isPending}
+              className="rounded-md border border-border bg-surface px-2 py-1 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-accent">
+              {MAX_DOWNLOADS_OPTIONS.map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
+            at a time
+            <span className="text-text-subtle">(more can trigger site rate limits)</span>
           </label>
 
           {newFolderOpen && (

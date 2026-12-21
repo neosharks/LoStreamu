@@ -238,5 +238,45 @@ async function test(name: string, fn: () => Promise<void> | void) {
     assert.equal(b.title, 'chosen');
   });
 
+  await test('setConcurrency: raising the limit starts waiting items at once', async () => {
+    const eng = new MockEngine();
+    const q = mkQueue(eng);
+    q.enqueue(input('a')); q.enqueue(input('b')); q.enqueue(input('c')); q.enqueue(input('d'));
+    await tick();
+    assert.equal(eng.starts.length, 1);
+    q.setConcurrency(3);
+    await tick();
+    assert.deepEqual(q.list().map(i => i.state), ['preparing', 'preparing', 'preparing', 'queued']);
+    assert.equal(new Set(eng.starts).size, eng.starts.length, 'no item started twice');
+  });
+
+  await test('setConcurrency: lowering the limit never stops a running download', async () => {
+    const eng = new MockEngine();
+    const q = mkQueue(eng, { concurrency: 3 });
+    q.enqueue(input('a')); q.enqueue(input('b')); q.enqueue(input('c')); q.enqueue(input('d'));
+    await tick();
+    q.setConcurrency(1);
+    await tick();
+    assert.deepEqual(q.list().map(i => i.state), ['preparing', 'preparing', 'preparing', 'queued'],
+      'all three keep running');
+    eng.runs[0].settle({ status: 'completed' });
+    await tick();
+    assert.equal(q.list()[3].state, 'queued', 'still two running, above the new limit of 1');
+    eng.runs[1].settle({ status: 'completed' });
+    eng.runs[2].settle({ status: 'completed' });
+    await tick();
+    assert.equal(q.list()[3].state, 'preparing', 'back under the limit, d starts');
+    assert.equal(eng.starts.length, 4);
+  });
+
+  await test('setConcurrency: a nonsense value falls back to one at a time', async () => {
+    const eng = new MockEngine();
+    const q = mkQueue(eng, { concurrency: 2 });
+    q.setConcurrency(0);
+    q.enqueue(input('a')); q.enqueue(input('b'));
+    await tick();
+    assert.equal(eng.starts.length, 1);
+  });
+
   console.log(`\n${passed} passed`);
 })();

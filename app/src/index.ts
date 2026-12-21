@@ -6,9 +6,10 @@ import fs from 'fs';
 import { execFile } from 'child_process';
 import {
   loadConfig, loadSecrets, ensureDataDirs, migrateLegacyData, removeFaceData,
-  APP_DIR, DATA_DIR, YT_DLP_LOCAL,
+  getMaxConcurrentDownloads, APP_DIR, DATA_DIR, YT_DLP_LOCAL,
 } from './config';
 import { rescan, buildMeta, findById } from './services/library';
+import { downloadQueue } from './services/download';
 import { ytDlpBin } from './services/ytdlp';
 import { getThumbBuffer } from './services/media';
 import { resolveRange } from './services/httpRange';
@@ -39,6 +40,8 @@ const migrated = migrateLegacyData();
 const removedFaceData = removeFaceData();
 ensureDataDirs();
 const config = loadConfig();
+// The queue is built at import time, before config.json is read.
+downloadQueue.setConcurrency(getMaxConcurrentDownloads());
 const secrets = loadSecrets();
 migratePasswordEraConfig();
 

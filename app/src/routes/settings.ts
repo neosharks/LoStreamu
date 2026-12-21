@@ -3,9 +3,12 @@ import { z } from 'zod';
 import fs from 'fs';
 import path from 'path';
 import { requireAuth } from '../middleware/auth';
-import { getConfig, saveConfig, getMinDurationSec, APP_DIR } from '../config';
+import {
+  getConfig, saveConfig, getMinDurationSec, getMaxConcurrentDownloads, MAX_CONCURRENT_DOWNLOADS, APP_DIR,
+} from '../config';
 import { getYtDlpVersion, updateYtDlp } from '../services/ytdlp';
 import { cleanJunk, regenerateThumbnails } from '../services/maintenance';
+import { downloadQueue } from '../services/download';
 
 const router = Router();
 
@@ -28,9 +31,14 @@ router.post('/settings', requireAuth, (req, res) => {
   res.json({ ok: true, proxy: parsed.data.proxy });
 });
 
-// Downloads shorter than this are skipped. Set from the Downloads page.
+// Download options set from the Downloads page: the shortest video a download
+// accepts and how many downloads run at once.
+function downloadSettings() {
+  return { minDurationMin: getMinDurationSec() / 60, maxConcurrentDownloads: getMaxConcurrentDownloads() };
+}
+
 router.get('/settings/downloads', requireAuth, (_req, res) => {
-  res.json({ minDurationMin: getMinDurationSec() / 60 });
+  res.json(downloadSettings());
 });
 
 router.post('/settings/downloads', requireAuth, (req, res) => {
@@ -38,14 +46,28 @@ router.post('/settings/downloads', requireAuth, (req, res) => {
     minDurationMin: z.number({ invalid_type_error: 'Minimum length must be a number of minutes.' })
       .int('Minimum length must be whole minutes.')
       .min(0, 'Minimum length cannot be negative.')
-      .max(600, 'Minimum length can be at most 600 minutes.'),
-  });
+      .max(600, 'Minimum length can be at most 600 minutes.')
+      .optional(),
+    maxConcurrentDownloads: z.number({ invalid_type_error: 'Downloads at once must be a number.' })
+      .int('Downloads at once must be a whole number.')
+      .min(1, 'At least one download must run at a time.')
+      .max(MAX_CONCURRENT_DOWNLOADS, `At most ${MAX_CONCURRENT_DOWNLOADS} downloads can run at once.`)
+      .optional(),
+  }).refine(
+    v => v.minDurationMin !== undefined || v.maxConcurrentDownloads !== undefined,
+    'Nothing to save.',
+  );
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message }); return;
   }
-  saveConfig({ minDurationMin: parsed.data.minDurationMin });
-  res.json({ ok: true, minDurationMin: parsed.data.minDurationMin });
+  const { minDurationMin, maxConcurrentDownloads } = parsed.data;
+  saveConfig({
+    ...(minDurationMin !== undefined && { minDurationMin }),
+    ...(maxConcurrentDownloads !== undefined && { maxConcurrentDownloads }),
+  });
+  if (maxConcurrentDownloads !== undefined) downloadQueue.setConcurrency(maxConcurrentDownloads);
+  res.json({ ok: true, ...downloadSettings() });
 });
 
 let _appLatestCache: { version: string | null; at: number } = { version: null, at: 0 };

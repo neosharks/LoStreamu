@@ -1,6 +1,8 @@
 /* Runnable download-settings tests — `npx tsx tests/downloads-settings.test.ts`
-   (no framework). Covers the minimum-length setting behind the Downloads page
-   and the scrub that keeps source titles out of the saved queue file.
+   (no framework). Covers the minimum-length and downloads-at-once settings behind
+   the Downloads page, the per-run download archive that keeps side-by-side runs
+   from overwriting each other, and the scrub that keeps source titles out of the
+   saved queue file.
 
    SV_DATA_DIR is set before importing the app so the suite reads and writes a
    throwaway directory, never the developer's real data. */
@@ -21,6 +23,7 @@ async function test(name: string, fn: () => Promise<void> | void) {
 (async () => {
   const config = await import('../src/config');
   const { loadQueue } = await import('../src/services/download/persistence');
+  const { startRunArchive, commitRunArchive, discardRunArchive } = await import('../src/services/download/engine');
 
   await test('getMinDurationSec: defaults to 5 minutes when config.json has no value', () => {
     config.loadConfig();
@@ -34,6 +37,52 @@ async function test(name: string, fn: () => Promise<void> | void) {
     config.saveConfig({ minDurationMin: 0 });
     assert.equal(config.getMinDurationSec(), 0);
     config.saveConfig({ minDurationMin: 5 });
+  });
+
+  await test('getMaxConcurrentDownloads: one at a time unless the setting says otherwise', () => {
+    assert.equal(config.getMaxConcurrentDownloads(), 1);
+    config.saveConfig({ maxConcurrentDownloads: 3 });
+    assert.equal(config.getMaxConcurrentDownloads(), 3);
+    assert.equal(JSON.parse(fs.readFileSync(config.CONFIG_PATH, 'utf8')).maxConcurrentDownloads, 3);
+  });
+
+  await test('getMaxConcurrentDownloads: a hand-edited config.json is clamped to 1..5', () => {
+    config.saveConfig({ maxConcurrentDownloads: 50 });
+    assert.equal(config.getMaxConcurrentDownloads(), config.MAX_CONCURRENT_DOWNLOADS);
+    config.saveConfig({ maxConcurrentDownloads: 0 });
+    assert.equal(config.getMaxConcurrentDownloads(), 1);
+    config.saveConfig({ maxConcurrentDownloads: 'lots' as never });
+    assert.equal(config.getMaxConcurrentDownloads(), 1);
+    config.saveConfig({ maxConcurrentDownloads: 1 });
+  });
+
+  await test('run archives: side-by-side runs in one folder keep each other\'s entries', () => {
+    const dir = fs.mkdtempSync(path.join(TMP, 'folder-'));
+    const archive = path.join(dir, '.downloaded.txt');
+    fs.writeFileSync(archive, 'youtube old1\n');
+    const a = startRunArchive(archive, 'aaaa');
+    const b = startRunArchive(archive, 'bbbb');
+    assert.notEqual(a.path, b.path);
+    fs.appendFileSync(a.path, 'youtube vidA\n');   // yt-dlp records each run's video
+    fs.appendFileSync(b.path, 'youtube vidB\n');
+    commitRunArchive(archive, b);                    // b finishes first
+    commitRunArchive(archive, a);
+    assert.deepEqual(fs.readFileSync(archive, 'utf8').trim().split('\n'),
+      ['youtube old1', 'youtube vidB', 'youtube vidA']);
+    assert.ok(!fs.existsSync(a.path) && !fs.existsSync(b.path), 'run copies are removed');
+  });
+
+  await test('run archives: a rejected run drops only its own entry', () => {
+    const dir = fs.mkdtempSync(path.join(TMP, 'folder-'));
+    const archive = path.join(dir, '.downloaded.txt');
+    const broken = startRunArchive(archive, 'cccc');  // no archive yet
+    const good = startRunArchive(archive, 'dddd');
+    fs.appendFileSync(broken.path, 'generic broken\n');
+    fs.appendFileSync(good.path, 'generic good\n');
+    commitRunArchive(archive, good);
+    discardRunArchive(broken);                        // the file failed verification
+    assert.equal(fs.readFileSync(archive, 'utf8'), 'generic good\n');
+    assert.ok(!fs.existsSync(broken.path));
   });
 
   await test('loadQueue: replaces stored source titles with the file name', () => {

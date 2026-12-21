@@ -52,6 +52,7 @@ const DEFAULTS: AppConfig = {
   proxy: '',
   updateUrl: 'https://raw.githubusercontent.com/neosharks/LoStreamu/main/streamvault-app.tar.gz',
   minDurationMin: 5,
+  maxConcurrentDownloads: 1,
 };
 
 let _config: AppConfig = { ...DEFAULTS };
@@ -80,6 +81,18 @@ export function saveConfig(updates?: Partial<AppConfig>): void {
 export function getMinDurationSec(): number {
   const min = Number(_config.minDurationMin ?? DEFAULTS.minDurationMin);
   return Number.isFinite(min) && min > 0 ? Math.round(min * 60) : 0;
+}
+
+// Upper bound for the Downloads page setting. Each yt-dlp run already fetches
+// several fragments in parallel, so a handful of runs saturates most links and
+// more only invites rate limiting.
+export const MAX_CONCURRENT_DOWNLOADS = 5;
+
+// Downloads allowed to run at once, clamped to 1..MAX_CONCURRENT_DOWNLOADS.
+export function getMaxConcurrentDownloads(): number {
+  const n = Math.floor(Number(_config.maxConcurrentDownloads ?? DEFAULTS.maxConcurrentDownloads));
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.min(n, MAX_CONCURRENT_DOWNLOADS);
 }
 
 export function getProxy(): string {

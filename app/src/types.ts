@@ -5,6 +5,8 @@ export interface AppConfig {
   updateUrl?: string;
   /** Downloads shorter than this many minutes are skipped (0 = keep everything). */
   minDurationMin?: number;
+  /** How many queued downloads run at the same time. */
+  maxConcurrentDownloads?: number;
   /** Legacy email/password fields — read once during migration, then removed. */
   email?: string;
   passwordHash?: string;
